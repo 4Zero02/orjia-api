@@ -1,0 +1,152 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Status {
+  DRAFT // Planejamento (ninguém vê)
+  SCHEDULED // Tabelas lançadas (público vê)
+  ONGOING // Rolando agora
+  FINISHED // Acabou
+  CANCELED // Cancelado
+}
+
+enum MatchRound {
+  GROUP_STAGE // Fase de Grupos
+  ROUND_of_32 // 16 avos (se for mt grande)
+  ROUND_OF_16 // Oitavas
+  QUARTER_FINAL // Quartas
+  SEMI_FINAL // Semi
+  THIRD_PLACE // Disputa de 3º
+  FINAL // Final
+  DESEMPATE_7_8
+  DESEMPATE_5_6
+}
+
+model Event {
+  id        Int      @id @default(autoincrement())
+  name      String
+  year      Int
+  dateStart DateTime
+  dateEnd   DateTime
+  status    Status // planning | upcoming | active | completed
+
+  tournaments Tournament[]
+  results     EventResult[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Tournament {
+  id          Int     @id @default(autoincrement())
+  name        String
+  description String?
+  status      Status // upcoming | ongoing | finished
+
+  eventId Int
+  event   Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  matches Match[]
+  results TournamentResult[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Atletica {
+  id        Int     @id @default(autoincrement())
+  name      String
+  acronym   String?
+  course    String?
+  email     String?
+  instagram String?
+  logo      String?
+
+  results      TournamentResult[]
+  eventResults EventResult[]
+
+  matchesAsTeam1 Match[] @relation("Team1Matches")
+  matchesAsTeam2 Match[] @relation("Team2Matches")
+  matchesWon     Match[] @relation("MatchWinner") // Nova relação para facilitar estatísticas
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model TournamentResult {
+  id           Int @id @default(autoincrement())
+  tournamentId Int
+  teamId       Int
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  team       Atletica   @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  position Int? // 1–8 apenas para top 8
+  points   Int // 20–8 ou 1
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tournamentId, teamId])
+  @@unique([tournamentId, position])
+  @@index([tournamentId])
+  @@index([teamId])
+}
+
+model EventResult {
+  id      Int @id @default(autoincrement())
+  eventId Int
+  teamId  Int
+
+  event Event    @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  team  Atletica @relation(fields: [teamId], references: [id], onDelete: Cascade)
+
+  position Int // pra todos os participantes
+  points   Int // pontucação geral
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([eventId, teamId])
+  @@unique([eventId, position])
+  @@index([eventId])
+  @@index([teamId])
+}
+
+model Match {
+  id           Int        @id @default(autoincrement())
+  tournamentId Int
+  tournament   Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+
+  // Times podem ser nulos se a tabela for gerada antes de saber quem vai jogar (ex: Venc. Jogo 1 x Venc. Jogo 2)
+  team1Id Int?
+  team2Id Int?
+  team1   Atletica? @relation("Team1Matches", fields: [team1Id], references: [id])
+  team2   Atletica? @relation("Team2Matches", fields: [team2Id], references: [id])
+
+  scoreTeam1 Int?
+  scoreTeam2 Int?
+
+  // Quem ganhou? Facilita queries de histórico
+  winnerId Int?
+  winner   Atletica? @relation("MatchWinner", fields: [winnerId], references: [id])
+
+  round     MatchRound
+  groupName String? // Ex: "Grupo A", "Grupo B" (opcional, só se for fase de grupos)
+
+  status      Status   @default(SCHEDULED)
+  scheduledAt DateTime
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tournamentId])
+  @@index([team1Id])
+  @@index([team2Id])
+}
